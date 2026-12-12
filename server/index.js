@@ -1,9 +1,18 @@
-import "dotenv/config";
+import dotenv from "dotenv";
 import fs from "node:fs";
 import path from "node:path";
 import express from "express";
 import cors from "cors";
 import { buildCharacterPrompt, getMotifById, MOTIFS } from "../src/motifs.js";
+
+dotenv.config();
+
+function getOpenAIApiKey() {
+  if (!process.env.OPENAI_API_KEY?.trim()) {
+    dotenv.config({ override: true });
+  }
+  return (process.env.OPENAI_API_KEY || "").trim();
+}
 
 const app = express();
 const PORT = Number(process.env.PORT || process.env.API_PORT || 3078);
@@ -86,7 +95,7 @@ function formatOpenAIError(err) {
 app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
-    ready: Boolean(process.env.OPENAI_API_KEY?.trim()),
+    ready: Boolean(getOpenAIApiKey()),
     model: OPENAI_MODEL,
     templateUrls: getTemplateUrlsMap(),
   });
@@ -94,7 +103,7 @@ app.get("/api/health", (_req, res) => {
 
 app.post("/api/generate-character", async (req, res) => {
   try {
-    const apiKey = (process.env.OPENAI_API_KEY || "").trim();
+    const apiKey = getOpenAIApiKey();
     if (!apiKey) {
       return res.status(500).json({
         error: "Falta configurar OPENAI_API_KEY en el archivo .env (o en las variables de entorno de EasyPanel).",
@@ -172,7 +181,7 @@ app.post("/api/generate-character", async (req, res) => {
 
 app.post("/api/generate-base-template", async (req, res) => {
   try {
-    const apiKey = (process.env.OPENAI_API_KEY || "").trim();
+    const apiKey = getOpenAIApiKey();
     if (!apiKey) {
       return res.status(500).json({
         error: "Falta configurar OPENAI_API_KEY en el archivo .env (o en EasyPanel).",

@@ -313,8 +313,18 @@ export async function processCharacterSticker(
   // Dibujamos el personaje nítido encima del borde blanco
   finalCtx.drawImage(croppedCanvas, totalPad, totalPad);
 
+  // Versión espejada horizontalmente para pegar frente y dorso (doble faz)
+  const mirrorCanvas = document.createElement("canvas");
+  mirrorCanvas.width = finalCanvas.width;
+  mirrorCanvas.height = finalCanvas.height;
+  const mirrorCtx = mirrorCanvas.getContext("2d");
+  mirrorCtx.translate(mirrorCanvas.width, 0);
+  mirrorCtx.scale(-1, 1);
+  mirrorCtx.drawImage(finalCanvas, 0, 0);
+
   return {
     dataUrl: finalCanvas.toDataURL("image/png"),
+    mirroredDataUrl: mirrorCanvas.toDataURL("image/png"),
     width: finalCanvas.width,
     height: finalCanvas.height,
     aspectRatio: finalCanvas.width / finalCanvas.height,

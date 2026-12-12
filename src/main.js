@@ -1,8 +1,9 @@
 import { getMotifById, MOTIFS } from "./motifs.js";
 import { getMotifPreviewSvg } from "./motifPreviews.js";
 import { prepareUploadedFace, processCharacterSticker } from "./imageProcessor.js";
+import { renderSignSticker, SIGN_STYLES } from "./signRenderer.js";
 import {
-  packCharactersIntoA4Pages,
+  packItemsIntoA4Pages,
   renderPagePreviewToCanvas,
   exportPagesToPdf,
 } from "./a4Layout.js";
@@ -12,10 +13,12 @@ const state = {
   templateUrls: {},
   generatingTemplateIds: new Set(),
   characters: [],
+  signs: [],
   targetHeightCm: 7.0,
   marginMm: 10,
   gapMm: 5,
   showCutLine: true,
+  includeMirror: false,
   a4Pages: [],
   isGeneratingBatch: false,
 };
@@ -37,6 +40,7 @@ const dom = {
   marginInput: document.getElementById("margin-input"),
   gapInput: document.getElementById("gap-input"),
   cutlineToggle: document.getElementById("cutline-toggle"),
+  mirrorToggle: document.getElementById("mirror-toggle"),
   exportPdfBtn: document.getElementById("export-pdf-btn"),
   sheetSummaryBadge: document.getElementById("sheet-summary-badge"),
   a4PreviewContainer: document.getElementById("a4-preview-container"),
@@ -45,6 +49,12 @@ const dom = {
   motifModalSubtitle: document.getElementById("motif-modal-subtitle"),
   motifModalGrid: document.getElementById("motif-modal-grid"),
   closeMotifModalBtn: document.getElementById("close-motif-modal-btn"),
+  signLivePreview: document.getElementById("sign-live-preview"),
+  signTextInput: document.getElementById("sign-text-input"),
+  signStyleSelect: document.getElementById("sign-style-select"),
+  signWidthInput: document.getElementById("sign-width-input"),
+  addSignBtn: document.getElementById("add-sign-btn"),
+  signsList: document.getElementById("signs-list"),
 };
 
 let activeModalCharId = null;
@@ -217,6 +227,7 @@ async function handleFilesAdded(fileList) {
         rawGeneratedDataUrl: null,
         isNativeTransparent: true,
         processedDataUrl: null,
+        mirroredDataUrl: null,
         aspectRatio: 0.75,
       });
     } catch (err) {
@@ -269,6 +280,7 @@ async function generateCharacter(charId) {
     });
 
     char.processedDataUrl = processed.dataUrl;
+    char.mirroredDataUrl = processed.mirroredDataUrl;
     char.aspectRatio = processed.aspectRatio;
     char.status = "ready";
     showToast(`¡${char.name} quedó listo!`, "success");
@@ -308,10 +320,137 @@ async function reprocessAllStickers() {
       showCutLine: state.showCutLine,
     });
     char.processedDataUrl = processed.dataUrl;
+    char.mirroredDataUrl = processed.mirroredDataUrl;
     char.aspectRatio = processed.aspectRatio;
   }
+  for (const sign of state.signs) {
+    const rendered = renderSignSticker({
+      text: sign.text,
+      styleId: sign.styleId,
+      showCutLine: state.showCutLine,
+    });
+    sign.processedDataUrl = rendered.dataUrl;
+    sign.mirroredDataUrl = rendered.mirroredDataUrl;
+    sign.aspectRatio = rendered.aspectRatio;
+  }
+  updateSignBuilderPreview();
+  renderSignsList();
   renderCharactersList();
   await updateA4Preview();
+}
+
+function initSignBuilderUI() {
+  dom.signStyleSelect.innerHTML = SIGN_STYLES.map(
+    (s) => `<option value="${s.id}">${s.emoji} ${s.name}</option>`
+  ).join("");
+  updateSignBuilderPreview();
+}
+
+function updateSignBuilderPreview() {
+  const rendered = renderSignSticker({
+    text: dom.signTextInput.value || "¡Feliz Navidad!",
+    styleId: dom.signStyleSelect.value || SIGN_STYLES[0].id,
+    showCutLine: state.showCutLine,
+  });
+  dom.signLivePreview.src = rendered.dataUrl;
+}
+
+async function addSignToSheet() {
+  const text = (dom.signTextInput.value || "").trim() || "¡Feliz Navidad!";
+  const styleId = dom.signStyleSelect.value || SIGN_STYLES[0].id;
+  const widthCm = Math.max(4, Math.min(14, Number(dom.signWidthInput.value) || 6.5));
+  const rendered = renderSignSticker({
+    text,
+    styleId,
+    showCutLine: state.showCutLine,
+  });
+
+  state.signs.push({
+    id: uid(),
+    text,
+    styleId,
+    widthCm,
+    copies: 2,
+    processedDataUrl: rendered.dataUrl,
+    mirroredDataUrl: rendered.mirroredDataUrl,
+    aspectRatio: rendered.aspectRatio,
+  });
+
+  renderSignsList();
+  await updateA4Preview();
+  showToast(`Cartelito "${text}" agregado a la hoja A4`, "success");
+}
+
+function renderSignsList() {
+  if (state.signs.length === 0) {
+    dom.signsList.innerHTML = "";
+    return;
+  }
+
+  dom.signsList.innerHTML = "";
+  for (const sign of state.signs) {
+    const style = SIGN_STYLES.find((s) => s.id === sign.styleId) || SIGN_STYLES[0];
+    const row = document.createElement("div");
+    row.className = "sign-item-card";
+    row.innerHTML = `
+      <img class="sign-item-thumb" src="${sign.processedDataUrl}" alt="${escapeHtml(sign.text)}" />
+      <div class="sign-item-info">
+        <strong>${escapeHtml(sign.text)}</strong>
+        <small>${style.emoji} ${escapeHtml(style.name)}</small>
+      </div>
+      <div class="sign-item-controls">
+        <div class="sign-mini-control">
+          <span>Ancho</span>
+          <div class="stepper">
+            <button type="button" data-action="dec-width" title="Achicar 0.5 cm">−</button>
+            <span class="stepper-wide">${sign.widthCm.toFixed(1)} cm</span>
+            <button type="button" data-action="inc-width" title="Agrandar 0.5 cm">+</button>
+          </div>
+        </div>
+        <div class="sign-mini-control">
+          <span>Copias</span>
+          <div class="stepper">
+            <button type="button" data-action="dec" title="Menos copias">−</button>
+            <span>${sign.copies}</span>
+            <button type="button" data-action="inc" title="Más copias">+</button>
+          </div>
+        </div>
+        <button type="button" class="btn btn-ghost" data-action="remove" title="Eliminar cartelito">🗑️</button>
+      </div>
+    `;
+
+    row.querySelector('[data-action="dec-width"]').addEventListener("click", async () => {
+      sign.widthCm = Math.max(3.5, Math.round((sign.widthCm - 0.5) * 10) / 10);
+      renderSignsList();
+      await updateA4Preview();
+    });
+
+    row.querySelector('[data-action="inc-width"]').addEventListener("click", async () => {
+      sign.widthCm = Math.min(18, Math.round((sign.widthCm + 0.5) * 10) / 10);
+      renderSignsList();
+      await updateA4Preview();
+    });
+
+    row.querySelector('[data-action="dec"]').addEventListener("click", async () => {
+      sign.copies = Math.max(1, sign.copies - 1);
+      renderSignsList();
+      await updateA4Preview();
+    });
+
+    row.querySelector('[data-action="inc"]').addEventListener("click", async () => {
+      sign.copies = Math.min(30, sign.copies + 1);
+      renderSignsList();
+      await updateA4Preview();
+    });
+
+    row.querySelector('[data-action="remove"]').addEventListener("click", async () => {
+      state.signs = state.signs.filter((s) => s.id !== sign.id);
+      renderSignsList();
+      await updateA4Preview();
+    });
+
+    dom.signsList.appendChild(row);
+  }
 }
 
 function downloadSinglePng(char) {
@@ -512,18 +651,20 @@ async function updateA4Preview() {
     (c) => c.status === "ready" && c.processedDataUrl && c.copies > 0
   );
 
-  const pages = packCharactersIntoA4Pages(readyChars, {
+  const pages = packItemsIntoA4Pages(readyChars, state.signs, {
     targetHeightCm: state.targetHeightCm,
     marginMm: state.marginMm,
     gapMm: state.gapMm,
+    includeMirror: state.includeMirror,
   });
 
   state.a4Pages = pages;
 
   const totalFigures = pages.reduce((acc, p) => acc + p.placements.length, 0);
+  const mirrorNote = state.includeMirror ? ` (${totalFigures / 2} pares doble faz)` : "";
   dom.sheetSummaryBadge.textContent =
     pages.length > 0
-      ? `${totalFigures} ${totalFigures === 1 ? "figura" : "figuras"} · ${pages.length} ${pages.length === 1 ? "hoja A4" : "hojas A4"}`
+      ? `${totalFigures} ${totalFigures === 1 ? "figura" : "figuras"}${mirrorNote} · ${pages.length} ${pages.length === 1 ? "hoja A4" : "hojas A4"}`
       : "0 figuras";
 
   dom.exportPdfBtn.disabled = pages.length === 0;
@@ -645,6 +786,11 @@ function bindGlobalEvents() {
     await reprocessAllStickers();
   });
 
+  dom.mirrorToggle.addEventListener("change", async (e) => {
+    state.includeMirror = e.target.checked;
+    await updateA4Preview();
+  });
+
   dom.closeMotifModalBtn.addEventListener("click", closeMotifModal);
   dom.motifModal.addEventListener("click", (e) => {
     if (e.target === dom.motifModal) closeMotifModal();
@@ -660,9 +806,15 @@ function bindGlobalEvents() {
     exportPagesToPdf(state.a4Pages, "toppers-navidenos-A4.pdf");
     showToast("¡PDF A4 descargado listo para imprimir!", "success");
   });
+
+  // Cartelitos navideños
+  dom.signTextInput.addEventListener("input", updateSignBuilderPreview);
+  dom.signStyleSelect.addEventListener("change", updateSignBuilderPreview);
+  dom.addSignBtn.addEventListener("click", addSignToSheet);
 }
 
 // Inicialización
+initSignBuilderUI();
 renderMotifsGallery();
 bindGlobalEvents();
 checkServerHealth();
