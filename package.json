@@ -6,10 +6,10 @@
   "scripts": {
     "dev": "concurrently --kill-others-on-fail \"npm run dev:server\" \"npm run dev:client\"",
     "dev:server": "node server/index.js",
-    "dev:client": "vite --port 5178 --strictPort",
+    "dev:client": "vite --port 5175 --strictPort",
     "build": "vite build",
     "start": "node server/index.js",
-    "preview": "vite preview --port 5178 --strictPort"
+    "preview": "vite preview --port 5175 --strictPort"
   },
   "dependencies": {
     "@google/genai": "^3.8.0",

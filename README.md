@@ -13,7 +13,7 @@ Aplicación web familiar para subir fotos de caras (personas o mascotas), integr
    ```bash
    npm run dev
    ```
-4. Abrí **http://localhost:5178**
+4. Abrí **http://localhost:5175**
 
 ## Publicar en EasyPanel
 

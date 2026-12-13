@@ -19,8 +19,15 @@
   box-sizing: border-box;
 }
 
+html,
 body {
   margin: 0;
+  padding: 0;
+  width: 100%;
+  overflow-x: hidden;
+}
+
+body {
   font-family: "Nunito", system-ui, -apple-system, sans-serif;
   background: var(--bg);
   color: var(--text);
@@ -120,8 +127,14 @@ h1, h2, h3 {
 
 @media (max-width: 1080px) {
   .workspace {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.studio-column,
+.print-column {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .card {
@@ -129,6 +142,8 @@ h1, h2, h3 {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow-sm);
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Dropzone */
@@ -182,9 +197,29 @@ h1, h2, h3 {
 
 .section-header-sm {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
   margin-bottom: 10px;
+}
+
+.motifs-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.badge-preview-only {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
 
 .section-header-sm h3 {
@@ -202,6 +237,8 @@ h1, h2, h3 {
   grid-auto-flow: column;
   grid-auto-columns: 112px;
   gap: 10px;
+  width: 100%;
+  max-width: 100%;
   overflow-x: auto;
   padding: 4px 2px 10px;
   scrollbar-width: thin;
@@ -1119,6 +1156,278 @@ h1, h2, h3 {
 
 .app-footer strong {
   color: var(--text);
+}
+
+/* Mobile & Tablet Responsive Enhancements */
+@media (max-width: 1080px) {
+  .print-column {
+    position: static;
+  }
+
+  .a4-preview-container {
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+
+@media (max-width: 768px) {
+  .topbar {
+    padding: 14px 16px;
+  }
+
+  .topbar-inner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .brand-icon {
+    width: 42px;
+    height: 42px;
+    font-size: 22px;
+    flex-shrink: 0;
+  }
+
+  .brand h1 {
+    font-size: 1.22rem;
+  }
+
+  .subtitle {
+    font-size: 0.84rem;
+  }
+
+  .status-pill {
+    font-size: 0.8rem;
+    padding: 6px 12px;
+  }
+
+  .workspace {
+    padding: 14px 12px;
+    gap: 16px;
+  }
+
+  .dropzone {
+    padding: 20px 14px;
+  }
+
+  .dropzone h2 {
+    font-size: 1.05rem;
+  }
+
+  .dropzone .btn-primary {
+    width: 100%;
+    padding: 12px 16px;
+    font-size: 0.96rem;
+  }
+
+  .section-header-sm {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+  }
+
+  .motifs-gallery {
+    grid-auto-columns: 100px;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+  }
+
+  .motif-gallery-card {
+    scroll-snap-align: start;
+  }
+
+  .characters-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .toolbar-actions {
+    width: 100%;
+  }
+
+  .toolbar-actions .btn-festive {
+    flex: 1;
+  }
+
+  /* Foto original + Plantilla/Resultado lado a lado arriba, controles abajo */
+  .character-card {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 14px;
+  }
+
+  .character-card .char-fields {
+    grid-column: 1 / -1;
+  }
+
+  .face-thumb {
+    width: 100%;
+    max-width: 132px;
+    height: 132px;
+  }
+
+  .result-stage {
+    width: 100%;
+    max-width: 148px;
+    height: 152px;
+  }
+
+  /* Evita zoom automático en iOS al tocar inputs/selects */
+  .field-group input,
+  .field-group select,
+  .control-row-2 input {
+    font-size: 16px;
+    height: 42px;
+  }
+
+  .btn-pick-motif {
+    height: 42px;
+    padding: 0 12px;
+    font-size: 0.86rem;
+  }
+
+  .stepper button {
+    width: 36px;
+    height: 36px;
+    font-size: 1.1rem;
+  }
+
+  .stepper span {
+    min-width: 32px;
+  }
+
+  .char-bottom-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .copies-control {
+    justify-content: space-between;
+  }
+
+  .char-actions {
+    width: 100%;
+  }
+
+  .char-actions .btn-primary {
+    flex: 1;
+    padding: 11px 14px;
+    font-size: 0.92rem;
+  }
+
+  .char-actions .btn-secondary,
+  .char-actions .btn-ghost {
+    padding: 11px 13px;
+  }
+
+  /* Cartelitos navideños en móvil */
+  .sign-builder {
+    grid-template-columns: 1fr;
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .sign-builder-row {
+    grid-template-columns: 1fr 104px;
+  }
+
+  .sign-builder .btn-festive {
+    width: 100%;
+    padding: 12px;
+  }
+
+  .sign-item-card {
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .sign-item-thumb {
+    width: 96px;
+    height: 48px;
+  }
+
+  .sign-item-controls {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+    padding-top: 8px;
+    border-top: 1px solid #f1ece4;
+  }
+
+  /* Panel A4 */
+  .print-card {
+    padding: 14px;
+  }
+
+  .print-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .a4-page-wrapper {
+    width: 100%;
+  }
+
+  .a4-page-canvas {
+    width: 100% !important;
+    max-width: 380px;
+  }
+
+  /* Modal selector visual de 15 motivos */
+  .modal-backdrop {
+    padding: 10px;
+    align-items: flex-end;
+  }
+
+  .modal-dialog {
+    max-height: 90vh;
+    border-radius: 18px 18px 12px 12px;
+  }
+
+  .modal-header {
+    padding: 14px 16px;
+  }
+
+  .modal-header h2 {
+    font-size: 1.08rem;
+  }
+
+  .motif-modal-grid {
+    padding: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .motif-option-card {
+    padding: 10px 8px;
+  }
+
+  .motif-option-img-wrap {
+    width: 92px;
+    height: 116px;
+  }
+
+  /* Toast centrado en móvil */
+  .toast-container {
+    left: 14px;
+    right: 14px;
+    bottom: 14px;
+  }
+
+  .toast {
+    text-align: center;
+  }
+}
+
+@media (max-width: 420px) {
+  .sign-builder-row {
+    grid-template-columns: 1fr;
+  }
+
+  .control-row-2 {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Toast */
