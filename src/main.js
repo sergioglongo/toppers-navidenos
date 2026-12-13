@@ -7,8 +7,35 @@ import {
   renderPagePreviewToCanvas,
   exportPagesToPdf,
 } from "./a4Layout.js";
+import {
+  deleteFromLibrary,
+  deleteProject,
+  getActiveProjectId,
+  getProject,
+  listLibrary,
+  listProjects,
+  saveProject,
+  saveToLibrary,
+  setActiveProjectId,
+} from "./storage.js";
+
+function defaultProjectName() {
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, "0");
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const hh = String(now.getHours()).padStart(2, "0");
+  const min = String(now.getMinutes()).padStart(2, "0");
+  return `Proyecto ${dd}/${mm} ${hh}:${min}`;
+}
+
+function uid(prefix = "char") {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
 
 const state = {
+  projectId: uid("proj"),
+  projectName: defaultProjectName(),
+  projectCreatedAt: Date.now(),
   serverReady: true,
   templateUrls: {},
   generatingTemplateIds: new Set(),
@@ -27,6 +54,13 @@ const state = {
 const dom = {
   statusPill: document.getElementById("server-status-pill"),
   statusText: document.getElementById("server-status-text"),
+  projectNameInput: document.getElementById("project-name-input"),
+  autosaveStatus: document.getElementById("autosave-status"),
+  newProjectBtn: document.getElementById("new-project-btn"),
+  openProjectsBtn: document.getElementById("open-projects-btn"),
+  openLibraryBtn: document.getElementById("open-library-btn"),
+  projectsCountBadge: document.getElementById("projects-count-badge"),
+  libraryCountBadge: document.getElementById("library-count-badge"),
   dropzone: document.getElementById("dropzone"),
   fileInput: document.getElementById("file-input"),
   pickFilesBtn: document.getElementById("pick-files-btn"),
@@ -49,6 +83,12 @@ const dom = {
   motifModalSubtitle: document.getElementById("motif-modal-subtitle"),
   motifModalGrid: document.getElementById("motif-modal-grid"),
   closeMotifModalBtn: document.getElementById("close-motif-modal-btn"),
+  projectsModal: document.getElementById("projects-modal"),
+  projectsModalList: document.getElementById("projects-modal-list"),
+  closeProjectsModalBtn: document.getElementById("close-projects-modal-btn"),
+  libraryModal: document.getElementById("library-modal"),
+  libraryModalGrid: document.getElementById("library-modal-grid"),
+  closeLibraryModalBtn: document.getElementById("close-library-modal-btn"),
   signLivePreview: document.getElementById("sign-live-preview"),
   signTextInput: document.getElementById("sign-text-input"),
   signStyleSelect: document.getElementById("sign-style-select"),
@@ -58,6 +98,7 @@ const dom = {
 };
 
 let activeModalCharId = null;
+let saveTimer = null;
 
 function showToast(message, type = "info") {
   const el = document.createElement("div");
@@ -69,9 +110,329 @@ function showToast(message, type = "info") {
   }, 3800);
 }
 
-function uid() {
-  return `char_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+function escapeHtml(str) {
+  return String(str || "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
 }
+
+function formatDateShort(ts) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  return d.toLocaleString("es-AR", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/* =========================================================
+   PERSISTENCIA LOCAL (IndexedDB): Proyectos + Biblioteca IA
+   ========================================================= */
+
+function buildCurrentProjectRecord() {
+  const cleanCharacters = state.characters.map((c) => ({
+    ...c,
+    status: c.status === "generating" ? "idle" : c.status,
+  }));
+
+  const firstReady = cleanCharacters.find((c) => c.processedDataUrl);
+  const firstFace = cleanCharacters[0];
+  const firstSign = state.signs[0];
+  const previewThumb =
+    firstReady?.processedDataUrl ||
+    firstFace?.facePreviewUrl ||
+    firstSign?.processedDataUrl ||
+    null;
+
+  return {
+    id: state.projectId,
+    name: state.projectName.trim() || defaultProjectName(),
+    createdAt: state.projectCreatedAt,
+    updatedAt: Date.now(),
+    targetHeightCm: state.targetHeightCm,
+    marginMm: state.marginMm,
+    gapMm: state.gapMm,
+    showCutLine: state.showCutLine,
+    includeMirror: state.includeMirror,
+    characters: cleanCharacters,
+    signs: state.signs,
+    previewThumb,
+  };
+}
+
+async function refreshStorageBadges() {
+  try {
+    const [projects, library] = await Promise.all([listProjects(), listLibrary()]);
+    dom.projectsCountBadge.textContent = String(projects.length);
+    dom.libraryCountBadge.textContent = String(library.length);
+  } catch (err) {
+    console.warn("No se pudo leer IndexedDB:", err);
+  }
+}
+
+async function persistCurrentProjectNow() {
+  try {
+    dom.autosaveStatus.textContent = "💾 Guardando...";
+    const record = buildCurrentProjectRecord();
+    await saveProject(record);
+    await setActiveProjectId(record.id);
+    await refreshStorageBadges();
+    dom.autosaveStatus.textContent = "💾 Guardado";
+  } catch (err) {
+    console.warn("Error al guardar proyecto en IndexedDB:", err);
+    dom.autosaveStatus.textContent = "⚠️ Sin guardado local";
+  }
+}
+
+function scheduleSaveProject(delayMs = 250) {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    persistCurrentProjectNow();
+  }, delayMs);
+}
+
+async function applyProjectToState(project) {
+  state.projectId = project.id || uid("proj");
+  state.projectName = project.name || defaultProjectName();
+  state.projectCreatedAt = project.createdAt || Date.now();
+  state.characters = Array.isArray(project.characters) ? project.characters : [];
+  state.signs = Array.isArray(project.signs) ? project.signs : [];
+  state.targetHeightCm = Number(project.targetHeightCm) || 7.0;
+  state.marginMm = Number(project.marginMm) || 10;
+  state.gapMm = Number(project.gapMm) || 5;
+  state.showCutLine = project.showCutLine !== false;
+  state.includeMirror = Boolean(project.includeMirror);
+
+  // Sincronizamos controles de UI
+  dom.projectNameInput.value = state.projectName;
+  dom.heightRange.value = String(state.targetHeightCm);
+  dom.heightValueLabel.textContent = `${state.targetHeightCm.toFixed(1)} cm`;
+  document.querySelectorAll(".preset-pills .pill").forEach((btn) => {
+    btn.classList.toggle("active", Number(btn.dataset.height) === state.targetHeightCm);
+  });
+  dom.marginInput.value = String(state.marginMm);
+  dom.gapInput.value = String(state.gapMm);
+  dom.cutlineToggle.checked = state.showCutLine;
+  dom.mirrorToggle.checked = state.includeMirror;
+
+  updateSignBuilderPreview();
+  renderCharactersList();
+  renderSignsList();
+  await updateA4Preview();
+}
+
+async function restoreInitialProject() {
+  try {
+    const activeId = await getActiveProjectId();
+    let project = activeId ? await getProject(activeId) : null;
+    if (!project) {
+      const all = await listProjects();
+      project = all[0] || null;
+    }
+
+    if (project) {
+      await applyProjectToState(project);
+      await refreshStorageBadges();
+      const count = (project.characters?.length || 0) + (project.signs?.length || 0);
+      if (count > 0) {
+        showToast(`💾 Proyecto "${project.name}" recuperado automáticamente`, "success");
+      }
+      return;
+    }
+  } catch (err) {
+    console.warn("No se pudo restaurar proyecto anterior:", err);
+  }
+
+  dom.projectNameInput.value = state.projectName;
+  await refreshStorageBadges();
+}
+
+async function startNewProject() {
+  // Si el proyecto actual tiene contenido, nos aseguramos de dejarlo guardado antes de abrir uno nuevo
+  if (state.characters.length > 0 || state.signs.length > 0) {
+    await persistCurrentProjectNow();
+  }
+
+  const fresh = {
+    id: uid("proj"),
+    name: defaultProjectName(),
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    targetHeightCm: 7.0,
+    marginMm: 10,
+    gapMm: 5,
+    showCutLine: true,
+    includeMirror: false,
+    characters: [],
+    signs: [],
+    previewThumb: null,
+  };
+
+  await applyProjectToState(fresh);
+  await setActiveProjectId(fresh.id);
+  await refreshStorageBadges();
+  showToast("✨ Nuevo proyecto listo (el anterior quedó guardado en Mis proyectos)", "success");
+}
+
+async function openProjectsModal() {
+  // Guardamos el estado actual antes de listar para que aparezca actualizado
+  if (state.characters.length > 0 || state.signs.length > 0) {
+    await persistCurrentProjectNow();
+  }
+
+  const projects = await listProjects();
+  dom.projectsModalList.innerHTML = "";
+
+  if (projects.length === 0) {
+    dom.projectsModalList.innerHTML =
+      '<div class="modal-empty">Todavía no tenés proyectos guardados en este dispositivo.</div>';
+  } else {
+    for (const proj of projects) {
+      const isActive = proj.id === state.projectId;
+      const charsCount = proj.characters?.length || 0;
+      const readyCount = (proj.characters || []).filter((c) => c.status === "ready").length;
+      const signsCount = proj.signs?.length || 0;
+
+      const card = document.createElement("div");
+      card.className = `saved-project-card ${isActive ? "active" : ""}`;
+      card.innerHTML = `
+        ${
+          proj.previewThumb
+            ? `<img class="saved-project-thumb" src="${proj.previewThumb}" alt="${escapeHtml(proj.name)}" />`
+            : `<div class="saved-project-thumb">🎄</div>`
+        }
+        <div class="saved-project-meta">
+          <strong>${escapeHtml(proj.name)} ${isActive ? "(actual)" : ""}</strong>
+          <small>${charsCount} fotos (${readyCount} listos) · ${signsCount} cartelitos · ${formatDateShort(proj.updatedAt)}</small>
+        </div>
+        <div class="saved-project-actions">
+          ${
+            !isActive
+              ? `<button type="button" class="btn btn-primary" data-action="load">Abrir</button>`
+              : ""
+          }
+          <button type="button" class="btn btn-ghost" data-action="delete" title="Eliminar proyecto">🗑️</button>
+        </div>
+      `;
+
+      const loadBtn = card.querySelector('[data-action="load"]');
+      if (loadBtn) {
+        loadBtn.addEventListener("click", async () => {
+          const full = await getProject(proj.id);
+          if (full) {
+            await applyProjectToState(full);
+            await setActiveProjectId(full.id);
+            closeProjectsModal();
+            showToast(`📁 Proyecto "${full.name}" cargado`, "success");
+          }
+        });
+      }
+
+      card.querySelector('[data-action="delete"]').addEventListener("click", async () => {
+        await deleteProject(proj.id);
+        if (proj.id === state.projectId) {
+          await startNewProject();
+        }
+        await refreshStorageBadges();
+        await openProjectsModal();
+      });
+
+      dom.projectsModalList.appendChild(card);
+    }
+  }
+
+  dom.projectsModal.classList.remove("hidden");
+}
+
+function closeProjectsModal() {
+  dom.projectsModal.classList.add("hidden");
+}
+
+async function openLibraryModal() {
+  const items = await listLibrary();
+  dom.libraryModalGrid.innerHTML = "";
+
+  if (items.length === 0) {
+    dom.libraryModalGrid.innerHTML =
+      '<div class="modal-empty" style="grid-column:1/-1">Todavía no generaste personajes con IA en este dispositivo. Apenas generes uno, se guarda acá automáticamente.</div>';
+  } else {
+    for (const item of items) {
+      const motif = getMotifById(item.motifId);
+      const card = document.createElement("div");
+      card.className = "library-card";
+      card.innerHTML = `
+        <div class="library-card-img">
+          <img src="${item.processedDataUrl}" alt="${escapeHtml(item.name)}" />
+        </div>
+        <strong>${escapeHtml(item.name)}</strong>
+        <small>${motif.emoji} ${escapeHtml(motif.name)} · ${formatDateShort(item.createdAt)}</small>
+        <div class="library-card-actions">
+          <button type="button" class="btn btn-primary" data-action="reuse">+ Sumar</button>
+          <button type="button" class="btn btn-ghost" data-action="delete" title="Borrar de biblioteca">🗑️</button>
+        </div>
+      `;
+
+      card.querySelector('[data-action="reuse"]').addEventListener("click", async () => {
+        const processed = item.rawGeneratedDataUrl
+          ? await processCharacterSticker(item.rawGeneratedDataUrl, {
+              isNativeTransparent: item.isNativeTransparent !== false,
+              showCutLine: state.showCutLine,
+            })
+          : {
+              dataUrl: item.processedDataUrl,
+              mirroredDataUrl: item.mirroredDataUrl,
+              aspectRatio: item.aspectRatio || 0.75,
+            };
+
+        state.characters.push({
+          id: uid("char"),
+          name: item.name,
+          facePreviewUrl: item.facePreviewUrl || item.processedDataUrl,
+          faceBase64: item.faceBase64 || "",
+          faceMimeType: item.faceMimeType || "image/jpeg",
+          motifId: item.motifId,
+          extraNotes: item.extraNotes || "",
+          copies: 2,
+          status: "ready",
+          errorMessage: "",
+          rawGeneratedDataUrl: item.rawGeneratedDataUrl,
+          isNativeTransparent: item.isNativeTransparent !== false,
+          processedDataUrl: processed.dataUrl,
+          mirroredDataUrl: processed.mirroredDataUrl,
+          aspectRatio: processed.aspectRatio,
+        });
+
+        renderCharactersList();
+        await updateA4Preview();
+        await persistCurrentProjectNow();
+        closeLibraryModal();
+        showToast(`"${item.name}" sumado a tu proyecto sin gastar IA`, "success");
+      });
+
+      card.querySelector('[data-action="delete"]').addEventListener("click", async () => {
+        await deleteFromLibrary(item.id);
+        await refreshStorageBadges();
+        await openLibraryModal();
+      });
+
+      dom.libraryModalGrid.appendChild(card);
+    }
+  }
+
+  dom.libraryModal.classList.remove("hidden");
+}
+
+function closeLibraryModal() {
+  dom.libraryModal.classList.add("hidden");
+}
+
+/* =========================================================
+   SERVIDOR Y GALERÍA DE 15 MOTIVOS
+   ========================================================= */
 
 async function checkServerHealth() {
   try {
@@ -190,6 +551,7 @@ function openMotifModal(charId) {
       if (targetChar) {
         targetChar.motifId = btn.dataset.pickMotif;
         renderCharactersList();
+        scheduleSaveProject();
       }
       closeMotifModal();
     });
@@ -203,6 +565,10 @@ function closeMotifModal() {
   dom.motifModal.classList.add("hidden");
 }
 
+/* =========================================================
+   PERSONAJES Y GENERACIÓN CON IA
+   ========================================================= */
+
 async function handleFilesAdded(fileList) {
   const files = Array.from(fileList || []).filter((f) => f.type.startsWith("image/"));
   if (files.length === 0) return;
@@ -214,7 +580,7 @@ async function handleFilesAdded(fileList) {
       const autoMotif = MOTIFS[state.characters.length % MOTIFS.length];
 
       state.characters.push({
-        id: uid(),
+        id: uid("char"),
         name: cleanName || `Persona ${state.characters.length + 1}`,
         facePreviewUrl: prepared.previewUrl,
         faceBase64: prepared.base64,
@@ -238,6 +604,7 @@ async function handleFilesAdded(fileList) {
 
   renderCharactersList();
   await updateA4Preview();
+  await persistCurrentProjectNow();
 }
 
 async function generateCharacter(charId) {
@@ -246,6 +613,11 @@ async function generateCharacter(charId) {
 
   if (!state.serverReady) {
     showToast("Falta configurar OPENAI_API_KEY en el servidor (.env).", "error");
+    return;
+  }
+
+  if (!char.faceBase64) {
+    showToast("Este personaje reutilizado no tiene foto base para regenerar.", "error");
     return;
   }
 
@@ -283,7 +655,25 @@ async function generateCharacter(charId) {
     char.mirroredDataUrl = processed.mirroredDataUrl;
     char.aspectRatio = processed.aspectRatio;
     char.status = "ready";
-    showToast(`¡${char.name} quedó listo!`, "success");
+
+    // Guardamos automáticamente en la biblioteca local de personajes ya creados
+    await saveToLibrary({
+      id: uid("lib"),
+      name: char.name,
+      motifId: char.motifId,
+      extraNotes: char.extraNotes,
+      facePreviewUrl: char.facePreviewUrl,
+      faceBase64: char.faceBase64,
+      faceMimeType: char.faceMimeType,
+      rawGeneratedDataUrl: char.rawGeneratedDataUrl,
+      isNativeTransparent: char.isNativeTransparent,
+      processedDataUrl: char.processedDataUrl,
+      mirroredDataUrl: char.mirroredDataUrl,
+      aspectRatio: char.aspectRatio,
+      createdAt: Date.now(),
+    });
+
+    showToast(`¡${char.name} quedó listo y guardado!`, "success");
   } catch (err) {
     char.status = "error";
     char.errorMessage = err.message || "Error al generar el personaje.";
@@ -292,6 +682,7 @@ async function generateCharacter(charId) {
 
   renderCharactersList();
   await updateA4Preview();
+  await persistCurrentProjectNow();
 }
 
 async function generateAllPending() {
@@ -337,7 +728,12 @@ async function reprocessAllStickers() {
   renderSignsList();
   renderCharactersList();
   await updateA4Preview();
+  scheduleSaveProject();
 }
+
+/* =========================================================
+   CARTELITOS NAVIDEÑOS
+   ========================================================= */
 
 function initSignBuilderUI() {
   dom.signStyleSelect.innerHTML = SIGN_STYLES.map(
@@ -366,7 +762,7 @@ async function addSignToSheet() {
   });
 
   state.signs.push({
-    id: uid(),
+    id: uid("sign"),
     text,
     styleId,
     widthCm,
@@ -378,6 +774,7 @@ async function addSignToSheet() {
 
   renderSignsList();
   await updateA4Preview();
+  await persistCurrentProjectNow();
   showToast(`Cartelito "${text}" agregado a la hoja A4`, "success");
 }
 
@@ -423,30 +820,35 @@ function renderSignsList() {
       sign.widthCm = Math.max(3.5, Math.round((sign.widthCm - 0.5) * 10) / 10);
       renderSignsList();
       await updateA4Preview();
+      scheduleSaveProject();
     });
 
     row.querySelector('[data-action="inc-width"]').addEventListener("click", async () => {
       sign.widthCm = Math.min(18, Math.round((sign.widthCm + 0.5) * 10) / 10);
       renderSignsList();
       await updateA4Preview();
+      scheduleSaveProject();
     });
 
     row.querySelector('[data-action="dec"]').addEventListener("click", async () => {
       sign.copies = Math.max(1, sign.copies - 1);
       renderSignsList();
       await updateA4Preview();
+      scheduleSaveProject();
     });
 
     row.querySelector('[data-action="inc"]').addEventListener("click", async () => {
       sign.copies = Math.min(30, sign.copies + 1);
       renderSignsList();
       await updateA4Preview();
+      scheduleSaveProject();
     });
 
     row.querySelector('[data-action="remove"]').addEventListener("click", async () => {
       state.signs = state.signs.filter((s) => s.id !== sign.id);
       renderSignsList();
       await updateA4Preview();
+      scheduleSaveProject();
     });
 
     dom.signsList.appendChild(row);
@@ -458,7 +860,10 @@ function downloadSinglePng(char) {
   const a = document.createElement("a");
   a.href = char.processedDataUrl;
   a.download = `${char.name.replace(/\s+/g, "-").toLowerCase()}-topper.png`;
+  a.style.display = "none";
+  document.body.appendChild(a);
   a.click();
+  document.body.removeChild(a);
 }
 
 function renderCharactersList() {
@@ -477,8 +882,8 @@ function renderCharactersList() {
   if (state.characters.length === 0) {
     dom.charactersList.innerHTML = `
       <div class="empty-state">
-        <p>Todavía no cargaste ninguna foto.</p>
-        <p class="empty-sub">Subí las caritas de tu familia, chicos o mascotas arriba para empezar.</p>
+        <p>Todavía no cargaste ninguna foto en este proyecto.</p>
+        <p class="empty-sub">Subí caritas arriba o reutilizá personajes desde "🗂️ Ya creados".</p>
       </div>
     `;
     return;
@@ -589,7 +994,7 @@ function renderCharactersList() {
               class="btn btn-ghost"
               data-action="remove"
               ${char.status === "generating" ? "disabled" : ""}
-              title="Eliminar"
+              title="Quitar de este proyecto"
             >
               🗑️
             </button>
@@ -600,11 +1005,13 @@ function renderCharactersList() {
 
     card.querySelector('[data-field="name"]').addEventListener("input", (e) => {
       char.name = e.target.value;
+      scheduleSaveProject(400);
     });
 
     card.querySelector('[data-field="motifId"]').addEventListener("change", (e) => {
       char.motifId = e.target.value;
       renderCharactersList();
+      scheduleSaveProject();
     });
 
     card.querySelectorAll('[data-action="open-motif-picker"]').forEach((el) => {
@@ -613,18 +1020,21 @@ function renderCharactersList() {
 
     card.querySelector('[data-field="extraNotes"]').addEventListener("input", (e) => {
       char.extraNotes = e.target.value;
+      scheduleSaveProject(400);
     });
 
     card.querySelector('[data-action="dec-copies"]').addEventListener("click", async () => {
       char.copies = Math.max(0, char.copies - 1);
       renderCharactersList();
       await updateA4Preview();
+      scheduleSaveProject();
     });
 
     card.querySelector('[data-action="inc-copies"]').addEventListener("click", async () => {
       char.copies = Math.min(30, char.copies + 1);
       renderCharactersList();
       await updateA4Preview();
+      scheduleSaveProject();
     });
 
     card.querySelector('[data-action="generate"]').addEventListener("click", () => {
@@ -640,6 +1050,7 @@ function renderCharactersList() {
       state.characters = state.characters.filter((c) => c.id !== char.id);
       renderCharactersList();
       await updateA4Preview();
+      scheduleSaveProject();
     });
 
     dom.charactersList.appendChild(card);
@@ -674,7 +1085,7 @@ async function updateA4Preview() {
       <div class="a4-empty">
         <div class="a4-placeholder-sheet">
           <span>Vista previa A4</span>
-          <small>Generá al menos un personaje para ver cómo se acomoda en la hoja</small>
+          <small>Generá al menos un personaje o agregá un cartelito para ver cómo se acomoda en la hoja</small>
         </div>
       </div>
     `;
@@ -704,15 +1115,28 @@ async function updateA4Preview() {
   }
 }
 
-function escapeHtml(str) {
-  return String(str || "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
 function bindGlobalEvents() {
+  // Proyecto actual y modales de almacenamiento
+  dom.projectNameInput.addEventListener("input", (e) => {
+    state.projectName = e.target.value;
+    scheduleSaveProject(400);
+  });
+
+  dom.newProjectBtn.addEventListener("click", startNewProject);
+  dom.openProjectsBtn.addEventListener("click", openProjectsModal);
+  dom.openLibraryBtn.addEventListener("click", openLibraryModal);
+
+  dom.closeProjectsModalBtn.addEventListener("click", closeProjectsModal);
+  dom.projectsModal.addEventListener("click", (e) => {
+    if (e.target === dom.projectsModal) closeProjectsModal();
+  });
+
+  dom.closeLibraryModalBtn.addEventListener("click", closeLibraryModal);
+  dom.libraryModal.addEventListener("click", (e) => {
+    if (e.target === dom.libraryModal) closeLibraryModal();
+  });
+
+  // Dropzone
   dom.pickFilesBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     dom.fileInput.click();
@@ -751,6 +1175,7 @@ function bindGlobalEvents() {
     state.characters = [];
     renderCharactersList();
     await updateA4Preview();
+    scheduleSaveProject();
   });
 
   const syncHeightUI = async (val) => {
@@ -761,6 +1186,7 @@ function bindGlobalEvents() {
       btn.classList.toggle("active", Number(btn.dataset.height) === state.targetHeightCm);
     });
     await updateA4Preview();
+    scheduleSaveProject(350);
   };
 
   dom.heightRange.addEventListener("input", (e) => syncHeightUI(e.target.value));
@@ -773,12 +1199,14 @@ function bindGlobalEvents() {
     state.marginMm = Math.max(5, Math.min(25, Number(e.target.value) || 10));
     dom.marginInput.value = String(state.marginMm);
     await updateA4Preview();
+    scheduleSaveProject();
   });
 
   dom.gapInput.addEventListener("change", async (e) => {
     state.gapMm = Math.max(2, Math.min(20, Number(e.target.value) || 5));
     dom.gapInput.value = String(state.gapMm);
     await updateA4Preview();
+    scheduleSaveProject();
   });
 
   dom.cutlineToggle.addEventListener("change", async (e) => {
@@ -789,22 +1217,38 @@ function bindGlobalEvents() {
   dom.mirrorToggle.addEventListener("change", async (e) => {
     state.includeMirror = e.target.checked;
     await updateA4Preview();
+    scheduleSaveProject();
   });
 
   dom.closeMotifModalBtn.addEventListener("click", closeMotifModal);
   dom.motifModal.addEventListener("click", (e) => {
     if (e.target === dom.motifModal) closeMotifModal();
   });
+
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !dom.motifModal.classList.contains("hidden")) {
-      closeMotifModal();
-    }
+    if (e.key !== "Escape") return;
+    if (!dom.motifModal.classList.contains("hidden")) closeMotifModal();
+    if (!dom.projectsModal.classList.contains("hidden")) closeProjectsModal();
+    if (!dom.libraryModal.classList.contains("hidden")) closeLibraryModal();
   });
 
-  dom.exportPdfBtn.addEventListener("click", () => {
+  dom.exportPdfBtn.addEventListener("click", async () => {
     if (state.a4Pages.length === 0) return;
-    exportPagesToPdf(state.a4Pages, "toppers-navidenos-A4.pdf");
-    showToast("¡PDF A4 descargado listo para imprimir!", "success");
+    const slug = (state.projectName || "toppers-navidenos")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    const filename = `${slug || "toppers-navidenos"}-A4.pdf`;
+    const result = await exportPagesToPdf(state.a4Pages, filename);
+    if (result?.status === "saved") {
+      showToast("¡PDF A4 guardado en la carpeta elegida!", "success");
+    } else if (result?.status === "downloaded") {
+      showToast("¡PDF A4 descargado listo para imprimir!", "success");
+    } else if (result?.status === "shared") {
+      showToast("¡PDF A4 listo en el menú de compartir / Archivos!", "success");
+    }
   });
 
   // Cartelitos navideños
@@ -818,4 +1262,4 @@ initSignBuilderUI();
 renderMotifsGallery();
 bindGlobalEvents();
 checkServerHealth();
-renderCharactersList();
+restoreInitialProject();

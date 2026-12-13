@@ -146,6 +146,231 @@ h1, h2, h3 {
   max-width: 100%;
 }
 
+/* Barra de proyecto y autoguardado local */
+.project-bar {
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.project-bar-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.project-name-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 180px;
+}
+
+.project-name-wrap label {
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.project-name-wrap input {
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid #d8d0c5;
+  font-family: inherit;
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--text);
+  background: var(--surface-soft);
+}
+
+.project-name-wrap input:focus {
+  outline: 2px solid rgba(200, 29, 37, 0.22);
+  border-color: var(--red);
+  background: #ffffff;
+}
+
+.autosave-badge {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--green);
+  background: var(--green-light);
+  border: 1px solid #bbf7d0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.project-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.project-bar-actions .btn {
+  padding: 7px 12px;
+  font-size: 0.84rem;
+}
+
+.count-pill {
+  background: #e5ded4;
+  color: var(--text);
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+/* Modales de proyectos y biblioteca */
+.modal-dialog-md {
+  max-width: 680px;
+}
+
+.saved-list {
+  padding: 16px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.saved-project-card {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+}
+
+.saved-project-card.active {
+  border-color: var(--green);
+  background: var(--green-light);
+}
+
+.saved-project-thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  object-fit: contain;
+  background: #ffffff;
+  border: 1px solid #e5ded4;
+  display: grid;
+  place-items: center;
+  font-size: 1.4rem;
+  padding: 3px;
+}
+
+.saved-project-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.saved-project-meta strong {
+  font-size: 0.94rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.saved-project-meta small {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.saved-project-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.library-grid {
+  padding: 16px 20px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  gap: 12px;
+}
+
+.library-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+}
+
+.library-card-img {
+  width: 112px;
+  height: 136px;
+  border-radius: 10px;
+  background-color: #f4f4f5;
+  background-image: linear-gradient(45deg, #e5e7eb 25%, transparent 25%),
+    linear-gradient(-45deg, #e5e7eb 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e5e7eb 75%),
+    linear-gradient(-45deg, transparent 75%, #e5e7eb 75%);
+  background-size: 14px 14px;
+  background-position: 0 0, 0 7px, 7px -7px, -7px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+}
+
+.library-card-img img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.library-card strong {
+  font-size: 0.86rem;
+}
+
+.library-card small {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.library-card-actions {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  margin-top: 2px;
+}
+
+.library-card-actions .btn-primary {
+  flex: 1;
+  padding: 6px 8px;
+  font-size: 0.78rem;
+}
+
+.library-card-actions .btn-ghost {
+  padding: 6px 8px;
+  font-size: 0.78rem;
+}
+
+.modal-empty {
+  text-align: center;
+  padding: 28px 16px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
 /* Dropzone */
 .upload-card {
   padding: 14px;
@@ -1158,6 +1383,17 @@ h1, h2, h3 {
   color: var(--text);
 }
 
+.version-tag {
+  display: inline-block;
+  background: #ede6dc;
+  color: #4b5563;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  margin-left: 4px;
+}
+
 /* Mobile & Tablet Responsive Enhancements */
 @media (max-width: 1080px) {
   .print-column {
@@ -1275,9 +1511,34 @@ h1, h2, h3 {
   /* Evita zoom automático en iOS al tocar inputs/selects */
   .field-group input,
   .field-group select,
-  .control-row-2 input {
+  .control-row-2 input,
+  .project-name-wrap input {
     font-size: 16px;
     height: 42px;
+  }
+
+  .project-bar-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .project-bar-actions #new-project-btn {
+    grid-column: 1 / -1;
+  }
+
+  .saved-project-card {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+
+  .saved-project-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+
+  .library-grid {
+    padding: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
 
   .btn-pick-motif {

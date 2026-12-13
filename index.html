@@ -35,6 +35,33 @@
     <main class="workspace">
       <!-- COLUMNA IZQUIERDA: Carga de caras y personajes -->
       <section class="studio-column">
+        <!-- BARRA DE PROYECTO Y AUTOGUARDADO LOCAL -->
+        <div class="card project-bar">
+          <div class="project-bar-top">
+            <div class="project-name-wrap">
+              <label for="project-name-input">Proyecto actual</label>
+              <input
+                type="text"
+                id="project-name-input"
+                maxlength="40"
+                placeholder="Ej: Navidad Familia"
+              />
+            </div>
+            <span id="autosave-status" class="autosave-badge">💾 Autoguardado activo</span>
+          </div>
+          <div class="project-bar-actions">
+            <button type="button" id="new-project-btn" class="btn btn-secondary">
+              + Nuevo proyecto
+            </button>
+            <button type="button" id="open-projects-btn" class="btn btn-secondary">
+              📁 Mis proyectos <span id="projects-count-badge" class="count-pill">0</span>
+            </button>
+            <button type="button" id="open-library-btn" class="btn btn-secondary">
+              🗂️ Ya creados <span id="library-count-badge" class="count-pill">0</span>
+            </button>
+          </div>
+        </div>
+
         <div class="card upload-card">
           <div id="dropzone" class="dropzone" tabindex="0" role="button">
             <input
@@ -223,7 +250,7 @@
     </main>
 
     <footer class="app-footer">
-      <span>🎄 Creador: <strong>Sergio Longo 2026</strong></span>
+      <span>🎄 Creador: <strong>Sergio Longo 2026</strong> · <span class="version-tag">v1.4</span></span>
     </footer>
 
     <div id="motif-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="motif-modal-title">
@@ -236,6 +263,32 @@
           <button type="button" id="close-motif-modal-btn" class="btn btn-ghost">✕ Cerrar</button>
         </div>
         <div id="motif-modal-grid" class="motif-modal-grid"></div>
+      </div>
+    </div>
+
+    <div id="projects-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="projects-modal-title">
+      <div class="modal-dialog modal-dialog-md">
+        <div class="modal-header">
+          <div>
+            <h2 id="projects-modal-title">📁 Mis proyectos guardados</h2>
+            <p class="hint">Todo se guarda automáticamente en este dispositivo. Tocá cualquiera para retomarlo.</p>
+          </div>
+          <button type="button" id="close-projects-modal-btn" class="btn btn-ghost">✕ Cerrar</button>
+        </div>
+        <div id="projects-modal-list" class="saved-list"></div>
+      </div>
+    </div>
+
+    <div id="library-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="library-modal-title">
+      <div class="modal-dialog">
+        <div class="modal-header">
+          <div>
+            <h2 id="library-modal-title">🗂️ Personajes ya creados con IA</h2>
+            <p class="hint">Reutilizá cualquier personaje que ya creaste en este dispositivo sin volver a gastar IA.</p>
+          </div>
+          <button type="button" id="close-library-modal-btn" class="btn btn-ghost">✕ Cerrar</button>
+        </div>
+        <div id="library-modal-grid" class="library-grid"></div>
       </div>
     </div>
 

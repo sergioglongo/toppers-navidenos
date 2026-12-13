@@ -220,11 +220,139 @@ export async function renderPagePreviewToCanvas(
   }
 }
 
+function isIOSDevice() {
+  const ua = navigator.userAgent || "";
+  const platform = navigator.platform || "";
+  return (
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+}
+
+function submitIosPdfFallback(doc, safeFilename) {
+  try {
+    const dataUri = doc.output("datauristring");
+    const base64 = dataUri.split(",")[1];
+    if (base64) {
+      const form = document.createElement("form");
+      form.method = "POST";
+      form.action = "/api/download-pdf";
+      form.style.display = "none";
+
+      const fileInput = document.createElement("input");
+      fileInput.type = "hidden";
+      fileInput.name = "filename";
+      fileInput.value = safeFilename;
+      form.appendChild(fileInput);
+
+      const dataInput = document.createElement("input");
+      dataInput.type = "hidden";
+      dataInput.name = "pdfBase64";
+      dataInput.value = base64;
+      form.appendChild(dataInput);
+
+      document.body.appendChild(form);
+      form.submit();
+      setTimeout(() => form.remove(), 1000);
+      return;
+    }
+  } catch {
+    // Fallback final a Data URL directo
+  }
+
+  const dataUri = doc.output("datauristring");
+  const link = document.createElement("a");
+  link.href = dataUri;
+  link.download = safeFilename;
+  link.style.display = "none";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+/**
+ * Descarga un PDF permitiendo elegir dónde guardarlo cuando el navegador lo soporta:
+ * - En PC (Chrome/Edge/Brave): abre el diálogo nativo "Guardar como..." (showSaveFilePicker).
+ * - En iPhone/iPad (Safari iOS): abre el menú nativo Compartir / "Guardar en Archivos" (navigator.share),
+ *   y si no está disponible usa el endpoint /api/download-pdf con cabeceras HTTP reales (sin blob: URLs).
+ * - En Android / Firefox: crea Blob con MIME 'application/pdf', usa <a download> en DOM y revoca a los 15s.
+ */
+async function downloadPdfSafely(doc, filename = "toppers-navidenos-A4.pdf") {
+  const safeFilename = filename.toLowerCase().endsWith(".pdf")
+    ? filename
+    : `${filename}.pdf`;
+
+  const arrayBuffer = doc.output("arraybuffer");
+  const pdfBlob = new Blob([arrayBuffer], { type: "application/pdf" });
+
+  // 1. PC con File System Access API -> ventana nativa "Guardar como..."
+  if (!isIOSDevice() && typeof window.showSaveFilePicker === "function") {
+    try {
+      const fileHandle = await window.showSaveFilePicker({
+        suggestedName: safeFilename,
+        types: [
+          {
+            description: "Documento PDF",
+            accept: { "application/pdf": [".pdf"] },
+          },
+        ],
+      });
+      const writable = await fileHandle.createWritable();
+      await writable.write(pdfBlob);
+      await writable.close();
+      return { status: "saved" };
+    } catch (err) {
+      if (err?.name === "AbortError") {
+        return { status: "cancelled" };
+      }
+      // Si falla por política/contexto, seguimos al fallback de descarga directa
+    }
+  }
+
+  // 2. iPhone / iPad -> Hoja nativa Compartir / "Guardar en Archivos", con fallback /api/download-pdf
+  if (isIOSDevice()) {
+    try {
+      const pdfFile = new File([pdfBlob], safeFilename, { type: "application/pdf" });
+      if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+        await navigator.share({
+          files: [pdfFile],
+          title: safeFilename,
+        });
+        return { status: "shared" };
+      }
+    } catch (err) {
+      if (err?.name === "AbortError") {
+        return { status: "cancelled" };
+      }
+    }
+
+    submitIosPdfFallback(doc, safeFilename);
+    return { status: "downloaded" };
+  }
+
+  // 3. Fallback universal (Android / Firefox / Safari macOS): Blob + <a download> + revoke diferido 15s
+  const blobUrl = URL.createObjectURL(pdfBlob);
+  const link = document.createElement("a");
+  link.href = blobUrl;
+  link.download = safeFilename;
+  link.style.display = "none";
+
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+
+  setTimeout(() => {
+    URL.revokeObjectURL(blobUrl);
+  }, 15000);
+
+  return { status: "downloaded" };
+}
+
 /**
  * Exporta todas las hojas A4 maquetadas a un archivo PDF a escala real (100%).
  */
-export function exportPagesToPdf(pages, filename = "toppers-navidenos-A4.pdf") {
-  if (!pages || pages.length === 0) return;
+export async function exportPagesToPdf(pages, filename = "toppers-navidenos-A4.pdf") {
+  if (!pages || pages.length === 0) return { status: "empty" };
 
   const doc = new jsPDF({
     orientation: "portrait",
@@ -253,5 +381,5 @@ export function exportPagesToPdf(pages, filename = "toppers-navidenos-A4.pdf") {
     }
   });
 
-  doc.save(filename);
+  return downloadPdfSafely(doc, filename);
 }

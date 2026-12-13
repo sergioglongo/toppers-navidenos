@@ -23,6 +23,7 @@ const DIST_DIR = path.resolve("dist");
 
 app.use(cors());
 app.use(express.json({ limit: "25mb" }));
+app.use(express.urlencoded({ extended: false, limit: "50mb" }));
 
 // Servimos siempre public/motifs en /motifs (también en producción)
 app.use("/motifs", express.static(MOTIFS_DIR));
@@ -233,6 +234,31 @@ app.post("/api/generate-base-template", async (req, res) => {
     return res.status(500).json({
       error: formatOpenAIError(err),
     });
+  }
+});
+
+// Endpoint para descarga nativa confiable de PDF en iOS Safari / PWA
+// Evita rutas blob: y el error WebKitBlobResource 1 entregando cabeceras HTTP reales
+app.post("/api/download-pdf", (req, res) => {
+  try {
+    const rawBase64 = String(req.body?.pdfBase64 || "").trim();
+    if (!rawBase64) {
+      return res.status(400).send("Faltan datos del PDF.");
+    }
+    const cleanName =
+      String(req.body?.filename || "toppers-navidenos-A4.pdf")
+        .replace(/[^a-zA-Z0-9._-]/g, "_")
+        .replace(/\.pdf$/i, "") + ".pdf";
+
+    const pdfBuffer = Buffer.from(rawBase64, "base64");
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${cleanName}"`);
+    res.setHeader("Content-Length", String(pdfBuffer.length));
+    res.setHeader("Cache-Control", "no-store");
+    return res.send(pdfBuffer);
+  } catch (err) {
+    console.error("[/api/download-pdf] Error:", err);
+    return res.status(500).send("No se pudo preparar la descarga del PDF.");
   }
 });
 
