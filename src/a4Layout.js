@@ -164,6 +164,23 @@ export function packItemsIntoA4Pages(
   return pages;
 }
 
+// Cache en memoria de versiones JPEG livianas (fondo blanco, ~300 DPI) para armar PDFs rápidos en iPhone
+const printJpegCache = new Map();
+
+function buildPrintJpegFromImage(img, maxSidePx = 1000) {
+  const scale = Math.min(1, maxSidePx / Math.max(img.width, img.height));
+  const w = Math.max(1, Math.round(img.width * scale));
+  const h = Math.max(1, Math.round(img.height * scale));
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(img, 0, 0, w, h);
+  return c.toDataURL("image/jpeg", 0.9);
+}
+
 /**
  * Dibuja la vista previa de una hoja A4 en un <canvas> HTML manteniendo
  * las proporciones exactas de 210 × 297 mm.
@@ -207,7 +224,16 @@ export async function renderPagePreviewToCanvas(
     const src = p.dataUrl || p.item?.processedDataUrl;
     if (!src) continue;
     if (!imageCache.has(src)) {
-      imageCache.set(src, await loadImage(src));
+      const loaded = await loadImage(src);
+      imageCache.set(src, loaded);
+      // Preparamos en segundo plano la versión JPEG liviana para que el clic en Descargar sea instantáneo
+      if (!printJpegCache.has(src)) {
+        try {
+          printJpegCache.set(src, buildPrintJpegFromImage(loaded, 1000));
+        } catch {
+          // Si falla, exportPagesToPdf usará el PNG original
+        }
+      }
     }
     const img = imageCache.get(src);
     ctx.drawImage(
@@ -350,6 +376,8 @@ async function downloadPdfSafely(doc, filename = "toppers-navidenos-A4.pdf") {
 
 /**
  * Exporta todas las hojas A4 maquetadas a un archivo PDF a escala real (100%).
+ * Reutiliza imágenes mediante alias y usa JPEG 90% pre-aplanado sobre blanco
+ * para que incluso proyectos de 15–30 fotos pesen ~1–2 MB y abran al instante en iPhone.
  */
 export async function exportPagesToPdf(pages, filename = "toppers-navidenos-A4.pdf") {
   if (!pages || pages.length === 0) return { status: "empty" };
@@ -361,6 +389,10 @@ export async function exportPagesToPdf(pages, filename = "toppers-navidenos-A4.p
     compress: true,
   });
 
+  // Mapa de alias único por imagen para no duplicar bytes en copias repetidas
+  const aliasBySrc = new Map();
+  let aliasCounter = 0;
+
   pages.forEach((page, index) => {
     if (index > 0) {
       doc.addPage("a4", "portrait");
@@ -368,16 +400,37 @@ export async function exportPagesToPdf(pages, filename = "toppers-navidenos-A4.p
     for (const p of page.placements) {
       const src = p.dataUrl || p.item?.processedDataUrl;
       if (!src) continue;
-      doc.addImage(
-        src,
-        "PNG",
-        p.xMm,
-        p.yMm,
-        p.widthMm,
-        p.heightMm,
-        undefined,
-        "FAST"
-      );
+
+      let alias = aliasBySrc.get(src);
+      if (!alias) {
+        alias = `img_${++aliasCounter}`;
+        aliasBySrc.set(src, alias);
+      }
+
+      const cachedJpeg = printJpegCache.get(src);
+      if (cachedJpeg) {
+        doc.addImage(
+          cachedJpeg,
+          "JPEG",
+          p.xMm,
+          p.yMm,
+          p.widthMm,
+          p.heightMm,
+          alias,
+          "FAST"
+        );
+      } else {
+        doc.addImage(
+          src,
+          "PNG",
+          p.xMm,
+          p.yMm,
+          p.widthMm,
+          p.heightMm,
+          alias,
+          "FAST"
+        );
+      }
     }
   });
 

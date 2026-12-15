@@ -1234,20 +1234,32 @@ function bindGlobalEvents() {
 
   dom.exportPdfBtn.addEventListener("click", async () => {
     if (state.a4Pages.length === 0) return;
-    const slug = (state.projectName || "toppers-navidenos")
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "");
-    const filename = `${slug || "toppers-navidenos"}-A4.pdf`;
-    const result = await exportPagesToPdf(state.a4Pages, filename);
-    if (result?.status === "saved") {
-      showToast("¡PDF A4 guardado en la carpeta elegida!", "success");
-    } else if (result?.status === "downloaded") {
-      showToast("¡PDF A4 descargado listo para imprimir!", "success");
-    } else if (result?.status === "shared") {
-      showToast("¡PDF A4 listo en el menú de compartir / Archivos!", "success");
+    const originalLabel = dom.exportPdfBtn.textContent;
+    dom.exportPdfBtn.disabled = true;
+    dom.exportPdfBtn.textContent = "⏳ Preparando PDF A4...";
+
+    try {
+      const slug = (state.projectName || "toppers-navidenos")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+      const filename = `${slug || "toppers-navidenos"}-A4.pdf`;
+      const result = await exportPagesToPdf(state.a4Pages, filename);
+      if (result?.status === "saved") {
+        showToast("¡PDF A4 guardado en la carpeta elegida!", "success");
+      } else if (result?.status === "downloaded") {
+        showToast("¡PDF A4 descargado listo para imprimir!", "success");
+      } else if (result?.status === "shared") {
+        showToast("¡PDF A4 listo en el menú de compartir / Archivos!", "success");
+      }
+    } catch (err) {
+      console.error("Error al exportar PDF:", err);
+      showToast("No se pudo generar el PDF. Intentá nuevamente.", "error");
+    } finally {
+      dom.exportPdfBtn.textContent = originalLabel;
+      dom.exportPdfBtn.disabled = state.a4Pages.length === 0;
     }
   });
 
